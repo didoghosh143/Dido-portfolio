@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { motion, useSpring, useMotionValue, useScroll, useTransform, AnimatePresence } from "framer-motion";
+import { motion, useSpring, useMotionValue, useScroll, useTransform, useReducedMotion, useVelocity, useMotionValueEvent, AnimatePresence } from "framer-motion";
 import Lenis from "lenis";
 import { TypeAnimation } from "react-type-animation";
 import { Terminal, Mail, Sun, Moon, Bot, Cpu, GraduationCap, Zap } from "lucide-react";
@@ -17,6 +17,61 @@ const SOCIAL_LINKS = {
   phone: "tel:+917583952349",
   whatsapp: "https://wa.me/917583952349"
 };
+
+const SKILLS = [
+  "HTML5", "CSS3", "JavaScript", "React.js", "Vue.js",
+  "Node.js", "Express.js", "REST APIs", "Python",
+  "LangChain", "OpenAI API", "Gemini API", "Mistral API", "Anthropic API",
+  "Prompt Engineering", "RAG", "Agentic Workflows",
+  "ChatGPT", "Claude", "Gemini", "Perplexity", "Replit AI", "GitHub Copilot",
+  "Git", "GitHub", "VS Code", "Postman"
+];
+
+/* ─── Skills marquee — slow infinite scroll row (CSS animation, GPU transform only).
+    Scroll-velocity aware: it speeds up (32s → ~12s) while the user scrolls fast,
+    then eases back to 32s when idle. Duration changes are throttled to 150ms
+    so this never re-renders every frame. ── */
+function SkillsMarquee() {
+  const row = [...SKILLS, ...SKILLS];
+  const reduceMotion = useReducedMotion();
+  const { scrollY } = useScroll();
+  const velocity = useVelocity(scrollY);
+  const smoothVelocity = useSpring(velocity, { damping: 60, stiffness: 300 });
+  const [duration, setDuration] = useState(32);
+  const lastUpdateRef = useRef(0);
+  useMotionValueEvent(smoothVelocity, "change", (v) => {
+    if (reduceMotion) return;
+    const now = Date.now();
+    if (now - lastUpdateRef.current < 150) return;
+    const target = 32 - Math.min(Math.abs(v) / 2000, 1) * 20;
+    setDuration((prev) => {
+      if (Math.abs(prev - target) < 2) return prev;
+      lastUpdateRef.current = now;
+      return target;
+    });
+  });
+  return (
+    <div className="skills-marquee relative overflow-hidden mb-8 -mx-6 px-6 py-1" aria-label="Skills">
+      <div
+        className="skills-marquee-track flex w-max gap-3"
+        style={{ animationDuration: `${duration}s` }}
+      >
+        {row.map((skill, i) => (
+          <span
+            key={`${skill}-${i}`}
+            aria-hidden={i >= SKILLS.length}
+            className="shrink-0 px-4 py-2 rounded-xl font-['Space_Grotesk'] font-bold text-xs md:text-sm select-none whitespace-nowrap"
+            style={{ background: "var(--badge-bg)", color: "var(--badge-text)" }}
+          >
+            {skill}
+          </span>
+        ))}
+      </div>
+      <div className="pointer-events-none absolute inset-y-0 left-0 w-10" style={{ background: "linear-gradient(to right, var(--bg), transparent)" }} />
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-10" style={{ background: "linear-gradient(to left, var(--bg), transparent)" }} />
+    </div>
+  );
+}
 
 /* ─── Touch device detection ─────────────────────────────────────────── */
 function useIsTouchDevice() {
@@ -328,11 +383,11 @@ function StickyDock({
 }
 
 /* ─── Reusable animation variants ────────────────────────────────────── */
-import type { Variants } from "framer-motion";
+import type { MotionValue, Variants } from "framer-motion";
 
 const fadeUp: Variants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 80, damping: 20 } }
+  hidden: { opacity: 0, y: 28, filter: "blur(6px)" },
+  visible: { opacity: 1, y: 0, filter: "blur(0px)", transition: { type: "spring", stiffness: 80, damping: 20 } }
 };
 const stagger: Variants = {
   hidden: {},
@@ -348,9 +403,60 @@ const skillFadeUp: Variants = {
   visible: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 120, damping: 22 } }
 };
 
+/* ─── OpenAI-style scroll storytelling: heading reveals word by word ───
+    Each word's opacity is driven by scroll progress (dim → full as it
+    passes through the viewport), so the line "writes itself" while scrolling,
+    instead of fading in as one block. Pure transform/opacity, no layout work. */
+function ScrollWord({ children, progress, range }: { children: string; progress: MotionValue<number>; range: [number, number] }) {
+  const opacity = useTransform(progress, range, [0.15, 1]);
+  const y = useTransform(progress, range, [8, 0]);
+  return (
+    <span className="relative inline-block">
+      <motion.span style={{ opacity, y }} className="inline-block will-change-transform">{children}</motion.span>
+      {"\u00A0"}
+    </span>
+  );
+}
+
+function ScrollWords({ text, className }: { text: string; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const reduceMotion = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start 0.88", "end 0.5"] });
+  const words = text.split(" ");
+  if (reduceMotion) return <span className={className}>{text}</span>;
+  return (
+    <span ref={ref} className={className} aria-label={text}>
+      {words.map((w, i) => {
+        const start = i / words.length;
+        const end = start + 1 / words.length;
+        return <ScrollWord key={`${w}-${i}`} progress={scrollYProgress} range={[start, end]}>{w}</ScrollWord>;
+      })}
+    </span>
+  );
+}
+
 export default function Home() {
   const { toast } = useToast();
   const isTouch = useIsTouchDevice();
+  const reduceMotion = useReducedMotion();
+  const heroRef = useRef<HTMLElement | null>(null);
+  const { scrollYProgress: heroProgress } = useScroll({ target: heroRef, offset: ["start start", "end start"] });
+  const heroTextY = useTransform(heroProgress, [0, 1], [0, -60]);
+  const heroTextOpacity = useTransform(heroProgress, [0, 0.7], [1, 0]);
+  const heroPhotoY = useTransform(heroProgress, [0, 1], [0, 90]);
+  const heroPhotoScale = useTransform(heroProgress, [0, 1], [1, 0.9]);
+  const heroPhotoOpacity = useTransform(heroProgress, [0, 0.8], [1, 0.15]);
+  /* About terminal card: scales 0.98 → 1 and its border glow fades in as it enters */
+  const aboutRef = useRef<HTMLElement | null>(null);
+  const { scrollYProgress: aboutProgress } = useScroll({ target: aboutRef, offset: ["start 0.92", "start 0.4"] });
+  const aboutScale = useTransform(aboutProgress, [0, 1], [0.98, 1]);
+  const aboutGlow = useTransform(aboutProgress, [0, 1], [0, 0.55]);
+  /* Scroll-velocity skew for section headings: subtle, max ~2deg, spring-smoothed */
+  const { scrollY } = useScroll();
+  const scrollVelocity = useVelocity(scrollY);
+  const smoothVelocity = useSpring(scrollVelocity, { damping: 50, stiffness: 400 });
+  const headingSkew = useTransform(smoothVelocity, [-2000, 0, 2000], [-2, 0, 2]);
+  const velocityOn = !isTouch && !reduceMotion;
   const [scrolled, setScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState("");
   const lenisRef = useRef<Lenis | null>(null);
@@ -577,8 +683,9 @@ export default function Home() {
 
       <main className="relative z-10 flex flex-col gap-36 pb-36">
 
-        {/* ── Hero ── */}
-        <section className="min-h-screen flex items-center pt-20 relative overflow-hidden">
+        {/* ── Hero — pinned moment: the section is 135vh tall and its content
+             sticks to the viewport for the first ~35vh of scroll, then releases ── */}
+        <section ref={heroRef} className="min-h-[135vh] relative overflow-hidden">
           {/* Ambient floating light orbs — CSS only, no JS */}
           {[
             { w: 90,  h: 90,  top: "18%", left: "8%",  dur: "9s",  delay: "0s"  },
@@ -591,10 +698,14 @@ export default function Home() {
                 filter: "blur(18px)", animation: `ambient-float ${o.dur} ease-in-out infinite`,
                 animationDelay: o.delay }} />
           ))}
+          <div className="sticky top-0 min-h-screen flex items-center pt-20">
           <div className="max-w-7xl mx-auto px-6 w-full flex flex-col md:flex-row items-center gap-12">
 
-            {/* Left: text */}
-            <div className="w-full md:w-[58%] flex flex-col items-start gap-6">
+            {/* Left: text — scroll-linked parallax: rises + fades as you scroll away */}
+            <motion.div
+              style={reduceMotion ? undefined : { y: heroTextY, opacity: heroTextOpacity }}
+              className="w-full md:w-[58%] flex flex-col items-start gap-6 will-change-transform"
+            >
 
               {/* Mobile: photo centered, then badge */}
               <motion.div
@@ -694,10 +805,13 @@ export default function Home() {
                 </motion.button>
               </motion.div>
 
-            </div>
+            </motion.div>
 
-            {/* Right: profile photo (desktop) */}
-            <div className="hidden md:flex w-[42%] justify-center items-center relative min-h-[420px]">
+            {/* Right: profile photo (desktop) — parallax: drifts down, shrinks + fades on scroll */}
+            <motion.div
+              style={reduceMotion ? undefined : { y: heroPhotoY, scale: heroPhotoScale, opacity: heroPhotoOpacity }}
+              className="hidden md:flex w-[42%] justify-center items-center relative min-h-[420px] will-change-transform"
+            >
               <div className="absolute w-[420px] h-[420px] rounded-full"
                 style={{ background: "var(--ring-gradient)", padding: "3px", animation: "rotate-ring 9s linear infinite", borderRadius: "50%" }}>
                 <div className="w-full h-full rounded-full" style={{ background: "var(--bg)" }} />
@@ -736,12 +850,20 @@ export default function Home() {
               >
                 <img src={profilePhoto.src} alt="Deep Ghosh" className="w-full h-full object-cover rounded-full" />
               </motion.div>
-            </div>
+            </motion.div>
+          </div>
           </div>
         </section>
 
         {/* ── About ── */}
-        <section id="about" className="max-w-7xl mx-auto px-6 w-full">
+        <section id="about" ref={aboutRef} className="max-w-7xl mx-auto px-6 w-full">
+          {/* OpenAI-style scroll-story line — reveals word by word */}
+          <div className="mb-10">
+            <ScrollWords
+              text="Code that thinks. Systems that act."
+              className="font-['Space_Grotesk'] text-2xl md:text-4xl font-bold text-white"
+            />
+          </div>
           <motion.div
             initial="hidden"
             whileInView="visible"
@@ -749,7 +871,12 @@ export default function Home() {
             variants={stagger}
             className="grid md:grid-cols-2 gap-12 items-start"
           >
-            <motion.div variants={fadeUp} className="w-full rounded-xl overflow-hidden border border-white/10 bg-black/60 backdrop-blur-xl shadow-2xl">
+            <motion.div variants={fadeUp} style={reduceMotion ? undefined : { scale: aboutScale }} className="relative w-full rounded-xl overflow-hidden border border-white/10 bg-black/60 backdrop-blur-xl shadow-2xl will-change-transform">
+              {/* Border glow that fades in as the card enters */}
+              <motion.div
+                className="absolute inset-0 pointer-events-none rounded-xl"
+                style={reduceMotion ? undefined : { opacity: aboutGlow, boxShadow: "0 0 40px var(--accent-glow), inset 0 0 0 1px var(--accent-dim)" }}
+              />
               <div className="bg-white/5 border-b border-white/10 px-4 py-3 flex items-center gap-2">
                 <div className="w-3 h-3 rounded-full bg-red-500/80" />
                 <div className="w-3 h-3 rounded-full bg-yellow-500/80" />
@@ -799,12 +926,15 @@ export default function Home() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ type: "spring", stiffness: 70 }}
-            className="mb-12"
+            style={velocityOn ? { skewX: headingSkew } : undefined}
+            className="mb-12 will-change-transform"
           >
             <h2 className="font-['Space_Grotesk'] text-2xl md:text-3xl font-bold text-white">
-              <span className="section-accent mr-2" style={{ color: isLight ? "#4f46e5" : "var(--accent)" }}>//</span>Skills
+              <span className="section-accent mr-2" style={{ color: isLight ? "#4f46e5" : "var(--accent)" }}>//</span><ScrollWords text="Skills" />
             </h2>
           </motion.div>
+
+          <SkillsMarquee />
 
           {/* Skills grid — skillStagger (0.04s) + small y (12px) = mobile-smooth */}
           <motion.div
@@ -814,14 +944,7 @@ export default function Home() {
             variants={skillStagger}
             className="flex flex-wrap gap-3"
           >
-            {[
-              "HTML5", "CSS3", "JavaScript", "React.js", "Vue.js",
-              "Node.js", "Express.js", "REST APIs", "Python",
-              "LangChain", "OpenAI API", "Gemini API", "Mistral API", "Anthropic API",
-              "Prompt Engineering", "RAG", "Agentic Workflows",
-              "ChatGPT", "Claude", "Gemini", "Perplexity", "Replit AI", "GitHub Copilot",
-              "Git", "GitHub", "VS Code", "Postman"
-            ].map((skill) => (
+            {SKILLS.map((skill) => (
               <motion.span
                 key={skill}
                 variants={skillFadeUp}
@@ -845,12 +968,13 @@ export default function Home() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ type: "spring", stiffness: 70 }}
-            className="mb-12"
+            style={velocityOn ? { skewX: headingSkew } : undefined}
+            className="mb-12 will-change-transform"
           >
             <h2 className="font-mono text-2xl md:text-3xl font-bold uppercase tracking-wide">
-              <span style={{ color: isLight ? "#4f46e5" : "var(--accent)" }} className="section-accent mr-2">//</span>My Projects
+              <span style={{ color: isLight ? "#4f46e5" : "var(--accent)" }} className="section-accent mr-2">//</span><ScrollWords text="My Projects" />
             </h2>
-            <p className="text-white/45 font-mono text-sm mt-3">Building in public — projects coming soon</p>
+            <p className="text-white/45 font-mono text-sm mt-3"><ScrollWords text="Building in public — projects coming soon" /></p>
           </motion.div>
 
           <motion.div
@@ -899,13 +1023,14 @@ export default function Home() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ type: "spring", stiffness: 70 }}
-              className="mb-10"
+              style={velocityOn ? { skewX: headingSkew } : undefined}
+              className="mb-10 will-change-transform"
             >
               <h2 className="font-mono text-xl md:text-3xl font-bold uppercase tracking-wide">
-                <span style={{ color: isLight ? "#4f46e5" : "var(--accent)" }} className="section-accent mr-2">//</span>Let's Build Something
+                <span style={{ color: isLight ? "#4f46e5" : "var(--accent)" }} className="section-accent mr-2">//</span><ScrollWords text="Let's Build Something" />
               </h2>
               <p className="text-white/55 font-mono text-xs md:text-sm mt-3 max-w-2xl">
-                Whether it's a collaboration, opportunity, or just a chat about AI — I'm always open.
+                <ScrollWords text="Whether it's a collaboration, opportunity, or just a chat about AI — I'm always open." />
               </p>
             </motion.div>
 
