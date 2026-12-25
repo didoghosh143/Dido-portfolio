@@ -718,3 +718,11 @@ html.light-mode .live-text-gradient {
   0% { background-position: 0% center; }
   100% { background-position: 300% center; }
 }
+
+/* ─── Skills marquee (scrolling animation) ─────────────────────────── */
+@keyframes skills-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.skills-marquee-track { animation: skills-marquee 32s linear infinite; will-change: transform; }
+.skills-marquee:hover .skills-marquee-track { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .skills-marquee-track { animation: none; }
+}
