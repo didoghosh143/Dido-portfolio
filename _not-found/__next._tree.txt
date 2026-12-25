@@ -1,2 +1,4 @@
-:HL["/Dido-portfolio/_next/static/chunks/3z6e10jiazbao.css","style"]
-0:{"tree":{"name":"","param":null,"prefetchHints":16,"slots":{"children":{"name":"/_not-found","param":null,"prefetchHints":0,"slots":{"children":{"name":"__PAGE__","param":null,"prefetchHints":0,"slots":null}}}}},"staleTime":300,"buildId":"RgFqDIT9xVPxuxXoYxTl0"}
+:HL["/Dido-portfolio/_next/static/chunks/2yb54ywvdl8t9.css","style"]
+2:[["children",{"s":"__PAGE__","h":160}]]
+1:[["children",{"s":"/_not-found","h":96,"c":"$Q2"}]]
+0:{"b":"CqKz44Iwm_umsD65_UiL3","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
